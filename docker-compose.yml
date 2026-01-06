@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ./docker/db/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
+      - db-data:/var/lib/postgresql/data
+      - ./docker/db/backups:/backups
+    ports:
+      - "5432:5432"
+
+  etl:
+    build:
+      context: .
+      dockerfile: Dockerfile.etl
+    env_file:
+      - ./.env
+    depends_on:
+      - db
+    volumes:
+      - ./:/app:ro
+    command: ["python", "-m", "app.cli", "--help"]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SERVER_HTTP_ADDR: "0.0.0.0"
+      GF_SERVER_HTTP_PORT: "3000"
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - db
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.etl
+    env_file:
+      - ./.env
+    environment:
+      ETL_CRON_SCHEDULE: ${ETL_CRON_SCHEDULE:-0 * * * *}
+      ETL_CRON_TZ: ${ETL_CRON_TZ:-UTC}
+    volumes:
+      - ./:/app:ro
+    depends_on:
+      - db
+    command: ["bash", "/app/docker/cron/start.sh"]
+
+volumes:
+  db-data:
+  grafana-data:
